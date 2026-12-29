@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Klasifikasi Pemakaian Zat</title>
+<style>
+:root{--bg:#f4f5f1;--card:#fff;--ink:#17201c;--mut:#5d6862;--line:#dde1da;--acc:#0c6b50;--bad:#a8431c}
+@media(prefers-color-scheme:dark){:root{--bg:#101512;--card:#19201c;--ink:#e8eee9;--mut:#9aa69f;--line:#2c3631;--acc:#4cc79c;--bad:#f08a5d}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:920px;margin:0 auto;padding:24px 16px}h1{font-size:24px;margin:0}h2{font-size:15px;margin:0 0 10px}
+.mut{color:var(--mut);font-size:13px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-top:14px}
+label{display:block;font-size:13px}select,input{width:100%;font:inherit;color:inherit;background:var(--card)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+button{margin-top:12px;font:inherit;background:var(--acc);color:var(--card);border:0;border-radius:8px;padding:9px 16px;font-weight:600;cursor:pointer}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}
+.bar{display:grid;grid-template-columns:130px 1fr 56px;gap:8px;align-items:center;font-size:13px}.bar i{display:block;height:10px;background:var(--acc);border-radius:4px}
+.warn{border-left:4px solid var(--bad)}.scroll{overflow-x:auto}.tag{color:var(--bad);font-weight:600}
+</style></head><body><main>
+<h1>Klasifikasi Pemakaian Zat</h1><div class="mut" id="sumber">Memuat…</div>
+<section class="card warn"><b>Demo akademik.</b> <span class="mut">Jangan dipakai untuk menilai, menyaring, atau mengambil keputusan tentang orang tertentu. Responden survei daring, bukan sampel Indonesia.</span></section>
+<section class="card"><h2>Pemakaian setahun terakhir (% responden)</h2><div id="zat"></div></section>
+<section class="card"><h2>Coba model dengan profil contoh</h2><form id="form"><div class="grid" id="isian"></div><button>Hitung</button></form>
+<div class="scroll"><table id="hasil" hidden><thead><tr><th>Zat</th><th>Skor model</th><th>Ambang</th><th>Rata-rata responden</th></tr></thead><tbody></tbody></table></div>
+<div class="mut">Skor bukan peluang seseorang memakai zat tersebut.</div></section>
+<section class="card"><h2>Seberapa bisa dipercaya? (data uji)</h2><div class="scroll"><table><thead><tr><th>Zat</th><th>Model</th><th>PR-AUC</th><th>Tebakan dasar</th><th>Kali dasar</th><th>Recall</th><th>Precision</th></tr></thead><tbody id="tabel"></tbody></table></div>
+<div class="mut" id="cat"></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id),pc=v=>(v*100).toFixed(1)+"%";
+const nama={Age:"Usia",Gender:"Jenis kelamin",Education:"Pendidikan",Country:"Negara",Nscore:"Neurotisisme",Escore:"Ekstraversi",Oscore:"Keterbukaan",AScore:"Keramahan",Cscore:"Kehati-hatian",Impulsive:"Impulsivitas",SS:"Pencarian sensasi"};
+let N={};
+async function awal(){const i=await (await fetch("/api/info")).json();N=i.nama;
+  $("sumber").textContent=`${i.jumlah} responden · 16 zat, tiap zat punya model sendiri`;
+  const z=Object.entries(i.zat).sort((a,b)=>b[1].porsi_setahun-a[1].porsi_setahun),max=z[0][1].porsi_setahun;
+  $("zat").innerHTML=z.map(([k,h])=>`<div class="bar"><span>${N[k]}</span><span><i style="width:${h.porsi_setahun/max*100}%"></i></span><span>${pc(h.porsi_setahun)}</span></div>`).join("");
+  $("isian").innerHTML=Object.entries(i.pilihan).map(([k,v])=>`<label>${nama[k]}<select name="${k}">${v.map(x=>`<option>${x}</option>`).join("")}</select></label>`).join("")
+   +Object.entries(i.batas_skor).map(([k,[a,b]])=>`<label>${nama[k]} (rendah → tinggi)<input type="range" name="${k}" min="${a}" max="${b}" step="any" value="0"></label>`).join("");
+  $("tabel").innerHTML=z.map(([k,h])=>`<tr><td>${N[k]}</td><td>${h.model}</td><td>${h.pr_auc.toFixed(2)}</td><td>${h.pr_auc_dasar.toFixed(2)}</td><td>${h.kali_dasar.toFixed(1)}×</td><td>${h.recall.toFixed(2)}</td><td>${h.precision.toFixed(2)}</td></tr>`).join("");
+  $("cat").textContent=`Diuji pada ${i.jumlah_uji} responden. "Kali dasar" = PR-AUC model dibagi PR-AUC tebakan acak; 1× berarti tidak lebih baik dari menebak.`}
+$("form").onsubmit=async e=>{e.preventDefault();const b=Object.fromEntries(new FormData(e.target));
+  for(const k in b)if(!["Age","Gender","Education","Country"].includes(k))b[k]=+b[k];
+  const r=await fetch("/api/predict",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});
+  if(!r.ok){alert("Input tidak valid");return}
+  const j=await r.json();$("hasil").hidden=false;
+  $("hasil").tBodies[0].innerHTML=j.map(x=>`<tr><td>${x.nama}</td><td${x.di_atas_ambang?' class="tag"':""}>${x.skor_model.toFixed(2)}</td><td>${x.ambang.toFixed(2)}</td><td>${pc(x.porsi_responden)}</td></tr>`).join("")};
+awal().catch(e=>$("sumber").textContent="Gagal memuat: "+e.message);
+</script></body></html>
